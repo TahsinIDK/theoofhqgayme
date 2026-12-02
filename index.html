@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>THE OOF HQ gayme</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#10131b;color:#f4f5f8;font-family:system-ui,Segoe UI,Arial,sans-serif;display:grid;place-items:center;min-height:100vh;overscroll-behavior:none}
+  .wrap{width:min(960px,96vw)}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0}
+  h1{font-size:clamp(18px,3vw,27px);margin:0;letter-spacing:.04em}
+  .tag{color:#aeb7c8;font-size:12px}
+  canvas{width:100%;height:auto;display:block;background:#181e27;border:3px solid #596579;border-radius:12px;image-rendering:pixelated;touch-action:none}
+  .under{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#c6ccda;font-size:13px;margin-top:10px}
+  kbd{background:#293244;border:1px solid #536078;border-radius:5px;padding:2px 6px;color:white}
+  #msg{color:#ffe08a;font-weight:650}
+
+  /* On-screen controls (always visible) */
+  #touch{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:0 6px;user-select:none;-webkit-user-select:none;touch-action:none}
+  #dpad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,64px);gap:6px}
+  .tb{background:#293244;border:2px solid #536078;border-radius:14px;color:#fff;font:700 22px system-ui;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;padding:0}
+  .tb.on,.tb:active{background:#4b6086;border-color:#ffe08a}
+  #up{grid-column:2;grid-row:1}
+  #left{grid-column:1;grid-row:2}
+  #right{grid-column:3;grid-row:2}
+  #down{grid-column:2;grid-row:3}
+  #actions{display:flex;flex-direction:column;gap:14px;align-items:flex-end}
+  .ab{width:92px;height:92px;border-radius:50%;font-size:15px;letter-spacing:.04em}
+  #btnAtk{background:#a03038;border-color:#ff7b84}
+  #btnAtk.on,#btnAtk:active{background:#e63946}
+  #btnInt{background:#2c7a4b;border-color:#7be3a3}
+  #btnInt.on,#btnInt:active{background:#3fb872}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>THE OOF HQ gayme</h1>
+      <div class="tag">BIRD'S-EYE· v0.4 this is beta so be paitence nig</div>
+    </div>
+    <div class="tag">KILL COUNT: <span id="kills">0</span></div>
+  </header>
+  <canvas id="game" width="900" height="560" aria-label="Top-down OOF HQ game"></canvas>
+
+  <div id="touch">
+    <div id="dpad">
+      <button class="tb" id="up" data-key="w" aria-label="Up">▲</button>
+      <button class="tb" id="left" data-key="a" aria-label="Left">◀</button>
+      <button class="tb" id="right" data-key="d" aria-label="Right">▶</button>
+      <button class="tb" id="down" data-key="s" aria-label="Down">▼</button>
+    </div>
+    <div id="actions">
+      <button class="tb ab" id="btnAtk" aria-label="Attack">KILL</button>
+      <button class="tb ab" id="btnInt" aria-label="Interact">E</button>
+    </div>
+  </div>
+
+  <div class="under">
+    <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Move · <kbd>E</kbd> Interact · <kbd>SPACE</kbd> / <kbd>F</kbd> Kill</span>
+    <span id="msg">Go outside and start murdering</span>
+    <span>Quest Items: Soda, Flower, Uranium</span>
+  </div>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),msg=document.getElementById('msg');
+const killDisplay=document.getElementById('kills');
+const W=canvas.width,H=canvas.height;
+const keys={};
+addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+  keys[e.key.toLowerCase()]=true;
+  if(e.key.toLowerCase()==='e')interact();
+  if(e.key===' ' || e.key.toLowerCase()==='f')attack();
+});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+// ---- On-screen controls (touch + mouse) ----
+(function setupControls(){
+  // D-pad: hold to move (maps onto the same key states as the keyboard)
+  document.querySelectorAll('#dpad .tb').forEach(btn=>{
+    const k=btn.dataset.key;
+    const down=e=>{e.preventDefault();keys[k]=true;btn.classList.add('on');try{btn.setPointerCapture(e.pointerId);}catch(_){}};
+    const up=e=>{e.preventDefault();keys[k]=false;btn.classList.remove('on');};
+    btn.addEventListener('pointerdown',down);
+    btn.addEventListener('pointerup',up);
+    btn.addEventListener('pointercancel',up);
+    btn.addEventListener('lostpointercapture',up);
+    btn.addEventListener('contextmenu',e=>e.preventDefault());
+  });
+  // Attack: tap, or hold to keep swinging (cooldown still applies)
+  const atk=document.getElementById('btnAtk');
+  let atkHeld=false;
+  atk.addEventListener('pointerdown',e=>{e.preventDefault();atkHeld=true;atk.classList.add('on');try{atk.setPointerCapture(e.pointerId);}catch(_){}attack();});
+  const atkUp=e=>{e.preventDefault();atkHeld=false;atk.classList.remove('on');};
+  atk.addEventListener('pointerup',atkUp);
+  atk.addEventListener('pointercancel',atkUp);
+  atk.addEventListener('lostpointercapture',atkUp);
+  atk.addEventListener('contextmenu',e=>e.preventDefault());
+  setInterval(()=>{if(atkHeld)attack();},60);
+  // Interact: tap
+  const inter=document.getElementById('btnInt');
+  inter.addEventListener('pointerdown',e=>{e.preventDefault();inter.classList.add('on');interact();});
+  const intUp=e=>{inter.classList.remove('on');};
+  inter.addEventListener('pointerup',intUp);
+  inter.addEventListener('pointercancel',intUp);
+  inter.addEventListener('pointerleave',intUp);
+  inter.addEventListener('contextmenu',e=>e.preventDefault());
+  // Stop the page from scrolling/zooming while playing on touch
+  document.getElementById('touch').addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+  canvas.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+  // Release everything if the tab loses focus
+  addEventListener('blur',()=>{for(const k in keys)keys[k]=false;atkHeld=false;});
+})();
+
+const rooms=[
+  {id:0,name:"LOBBY",x:22,y:22,w:230,h:230,color:'#354653',lx:137,ly:52},
+  {id:1,name:"XAVIER'S LAB",x:268,y:22,w:336,h:280,color:'#343f54',lx:436,ly:52},
+  {id:2,name:"KITCHEN",x:22,y:268,w:190,h:270,color:'#3a4752',lx:117,ly:298},
+  {id:3,name:"COMMON ROOM",x:228,y:318,w:220,h:220,color:'#464052',lx:338,ly:348},
+  {id:4,name:"YEKLK'S CORNER",x:464,y:318,w:140,h:220,color:'#3d4056',lx:534,ly:348},
+  {id:5,name:"GARDEN & OUTSIDE",x:620,y:22,w:258,h:516,color:'#2f4f38',lx:749,ly:52}
+];
+
+const walls=[
+  {x:0,y:0,w:W,h:22},{x:0,y:H-22,w:W,h:22},{x:0,y:0,w:22,h:H},{x:W-22,y:0,w:22,h:H},
+  {x:252,y:22,w:16,h:90},{x:252,y:172,w:16,h:80},
+  {x:22,y:252,w:80,h:16},{x:162,y:252,w:90,h:16},
+  {x:212,y:268,w:16,h:120},{x:212,y:448,w:16,h:90},
+  {x:252,y:302,w:100,h:16},{x:412,y:302,w:192,h:16},
+  {x:448,y:318,w:16,h:80},{x:448,y:458,w:16,h:80},
+  {x:604,y:22,w:16,h:130},{x:604,y:212,w:16,h:326}
+];
+
+const doors=[
+  {x:252,y:112,w:16,h:60},
+  {x:102,y:252,w:60,h:16},
+  {x:212,y:388,w:16,h:60},
+  {x:352,y:302,w:60,h:16},
+  {x:448,y:398,w:16,h:60},
+  {x:604,y:152,w:16,h:60}
+];
+
+const player={x:135,y:135,r:11,speed:2.75,color:'#ff9f32',name:'Oofy'};
+
+const npcs=[
+  {x:490,y:130,color:'#4b9cff',name:'Xavier',line:'Xavier: My reactor is missing a glowing green rod of Uranium!',hp:4,maxHp:4,dead:false},
+  {x:730,y:145,color:'#55d889',name:'Ivy',line:'Ivy: I love the fresh air out here! Could you pick me a Sunbloom Flower?',hp:3,maxHp:3,dead:false},
+  {x:335,y:430,color:'#f05b5b',name:'Bacon',line:'Bacon: Yo. Have you seen my stuff?',hp:3,maxHp:3,dead:false},
+  {x:535,y:430,color:'#b58aff',name:'Yeklk',line:'Yeklk: I still want my soda',hp:3,maxHp:3,dead:false},
+  {x:685,y:310,color:'#ffd166',name:'Sunny',line:'Sunny: What a great day to hang out by the garden!',hp:2,maxHp:2,dead:false},
+  {x:810,y:445,color:'#72efdd',name:'Pip',line:'Pip: Careful around those glowing rocks in the back corner!',hp:2,maxHp:2,dead:false},
+  // Extra outdoor victims for pure chaos
+  {x:780,y:250,color:'#e0aaff',name:'Wanderer',line:'Wanderer: Nice weather today...',hp:2,maxHp:2,dead:false},
+  {x:660,y:380,color:'#90e0ef',name:'Gardener',line:'Gardener: Please don\'t step on the flowers.',hp:2,maxHp:2,dead:false}
+];
+
+const state={
+  hasSoda:false, deliveredSoda:false,
+  hasFlower:false, deliveredFlower:false,
+  hasUranium:false, deliveredUranium:false,
+  kills:0
+};
+
+const worldObjects={
+  fridge:{x:90,y:380,r:65},
+  flower:{x:675,y:475,r:55,picked:false},
+  uranium:{x:825,y:85,r:55,picked:false}
+};
+
+const bloodStains=[]; // {x,y,size,alpha}
+
+let notice='Go outside and start murdering',noticeTimer=180;
+function setNotice(s){notice=s;noticeTimer=200;msg.textContent=s;}
+
+function circleRect(cx,cy,r,b){const x=Math.max(b.x,Math.min(cx,b.x+b.w)),y=Math.max(b.y,Math.min(cy,b.y+b.h));return (cx-x)**2+(cy-y)**2<r*r;}
+function blocked(x,y){return walls.some(b=>circleRect(x,y,player.r,b));}
+
+function move(){
+ if(activeDialogue)return;
+ let dx=0,dy=0;if(keys.w||keys.arrowup)dy--;if(keys.s||keys.arrowdown)dy++;if(keys.a||keys.arrowleft)dx--;if(keys.d||keys.arrowright)dx++;if(dx&&dy){dx*=.7071;dy*=.7071;}
+ let nx=player.x+dx*player.speed,ny=player.y+dy*player.speed;
+ if(!blocked(nx,player.y))player.x=nx;if(!blocked(player.x,ny))player.y=ny;
+}
+
+let activeDialogue=null;
+let attackCooldown=0;
+
+function attack(){
+  if(attackCooldown>0 || activeDialogue)return;
+  attackCooldown=18; // short cooldown
+
+  let hit=false;
+  for(const n of npcs){
+    if(n.dead)continue;
+    const d=Math.hypot(n.x-player.x,n.y-player.y);
+    if(d<55){
+      n.hp--;
+      hit=true;
+      // blood spray
+      bloodStains.push({x:n.x+(Math.random()-0.5)*20,y:n.y+(Math.random()-0.5)*15,size:4+Math.random()*6,alpha:0.9});
+      if(n.hp<=0){
+        n.dead=true;
+        state.kills++;
+        killDisplay.textContent=state.kills;
+        setNotice(`You just murdered ${n.name}. Absolute psycho.`);
+        // bigger blood pool
+        bloodStains.push({x:n.x,y:n.y+8,size:18,alpha:0.85});
+        bloodStains.push({x:n.x+10,y:n.y+4,size:10,alpha:0.7});
+      } else {
+        setNotice(`${n.name} took a hit (${n.hp}/${n.maxHp})`);
+      }
+      break; // one target per swing
+    }
+  }
+  if(!hit) setNotice('You swung at the air like a dumbahh.');
+}
+
+function interact(){
+ if(activeDialogue)return;
+
+ // Check Fridge (Kitchen)
+ if(Math.hypot(player.x-worldObjects.fridge.x,player.y-worldObjects.fridge.y)<worldObjects.fridge.r){
+   if(!state.hasSoda && !state.deliveredSoda){
+     state.hasSoda=true;
+     setNotice('You got Bloxy Cola, or something idk.');
+   } else if(state.hasSoda){
+     setNotice('stop being greedy piece of shi');
+   } else {
+     setNotice('yeklk isnt a fatahh like you');
+   }
+   return;
+ }
+
+ // Check Flower (Garden)
+ if(!worldObjects.flower.picked && Math.hypot(player.x-worldObjects.flower.x,player.y-worldObjects.flower.y)<worldObjects.flower.r){
+   worldObjects.flower.picked=true;
+   state.hasFlower=true;
+   setNotice('you picked a sunbloom on purpose to annoy Ivy');
+   return;
+ }
+
+ // Check Uranium
+ if(!worldObjects.uranium.picked && Math.hypot(player.x-worldObjects.uranium.x,player.y-worldObjects.uranium.y)<worldObjects.uranium.r){
+   worldObjects.uranium.picked=true;
+   state.hasUranium=true;
+   setNotice('you got Uranium-235, why the hell is it outside');
+   return;
+ }
+
+ // Check NPCs (only living ones)
+ let near=null,dist=1e9;
+ for(const n of npcs){
+   if(n.dead)continue;
+   let d=Math.hypot(n.x-player.x,n.y-player.y);
+   if(d<dist){dist=d;near=n;}
+ }
+ if(near&&dist<65){
+   if(near.name==='Yeklk'){
+     if(state.hasSoda){
+       state.hasSoda=false;state.deliveredSoda=true;
+       near.line='Yeklk: taste like dogwater.';
+       setNotice(near.line);
+     } else if(state.deliveredSoda){
+       setNotice('Yeklk: i hate you.');
+     } else {
+       activeDialogue=near;
+       showChoices('Yeklk: I still want my damn soda you stole',"fine",'Oofy: fine. (hint: where are sodas usually located)','Hell no','Oofy: Hell no.');
+     }
+   } else if(near.name==='Ivy'){
+     if(state.hasFlower){
+       state.hasFlower=false;state.deliveredFlower=true;
+       near.line='Ivy: Oh, a Sunbloom! the worst flower. Great.';
+       setNotice(near.line);
+     } else if(state.deliveredFlower){
+       setNotice('Ivy: This flower really ruins everything, this is why you as an older brother sucks.');
+     } else {
+       activeDialogue=near;
+       showChoices('Ivy: Could you bring me a flower from the garden bed? Dont make me regret asking.',"why not",'Oofy: Sure, I\'ll grab one from the garden patch!','Not right now','Oofy: Maybe later.');
+     }
+   } else if(near.name==='Xavier'){
+     if(state.hasUranium){
+       state.hasUranium=false;state.deliveredUranium=true;
+       near.line='Xavier: where the hell did you find this, i meant it as a joke';
+       setNotice(near.line);
+     } else if(state.deliveredUranium){
+       setNotice('Xavier: this will kill everyone so stand back');
+     } else {
+       activeDialogue=near;
+       showChoices('Xavier: can you get me uranium pls',"k",'Oofy: k (hint: idk find it your self)','no','Oofy: hell no.');
+     }
+   } else {
+     setNotice(near.line);
+   }
+ } else {
+   setNotice('Nothing to interact with right here.');
+ }
+}
+
+function showChoices(promptText,yesLabel,yesNotice,noLabel,noNotice){
+ const old=document.getElementById('choiceBox');if(old)old.remove();
+ const box=document.createElement('div');box.id='choiceBox';
+ box.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#171e2b;border:2px solid #8793a2;border-radius:12px;padding:18px 20px;min-width:290px;max-width:420px;box-shadow:0 12px 40px #0009;text-align:center;z-index:5;color:white;font:14px system-ui';
+ box.innerHTML=`<div style="font-weight:700;margin-bottom:14px">${promptText}</div><button id="yesBtn" style="margin:4px;padding:12px 16px;border:0;border-radius:7px;background:#55d889;color:#102016;font-weight:700;cursor:pointer">${yesLabel}</button><button id="noBtn" style="margin:4px;padding:12px 16px;border:0;border-radius:7px;background:#f05b5b;color:white;font-weight:700;cursor:pointer">${noLabel}</button>`;
+ document.body.appendChild(box);
+ document.getElementById('yesBtn').onclick=()=>{box.remove();activeDialogue=null;setNotice(yesNotice);};
+ document.getElementById('noBtn').onclick=()=>{box.remove();activeDialogue=null;setNotice(noNotice);};
+}
+
+function stickman(x,y,color,name,isPlayer=false,dead=false,hp=0,maxHp=0){
+ ctx.save();ctx.lineCap='round';
+
+ if(dead){
+   // Corpse
+   ctx.fillStyle='rgba(120,20,20,0.45)';
+   ctx.beginPath();ctx.ellipse(x,y+6,16,7,0,0,Math.PI*2);ctx.fill();
+   ctx.strokeStyle='#5a1a1a';ctx.lineWidth=4;
+   ctx.beginPath();
+   ctx.moveTo(x-12,y+2);ctx.lineTo(x+10,y+5); // body
+   ctx.moveTo(x-4,y+3);ctx.lineTo(x-14,y+10);
+   ctx.moveTo(x+2,y+4);ctx.lineTo(x+14,y+9);
+   ctx.stroke();
+   ctx.fillStyle='#7a2222';
+   ctx.beginPath();ctx.arc(x-10,y,6,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#a33';
+   ctx.font='10px system-ui';ctx.textAlign='center';
+   ctx.fillText(name+' ✝',x,y-14);
+   ctx.restore();
+   return;
+ }
+
+ ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(x,y+15,12,5,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#202631';ctx.beginPath();ctx.moveTo(x,y+4);ctx.lineTo(x-7,y+15);ctx.moveTo(x,y+4);ctx.lineTo(x+7,y+15);ctx.stroke();
+ ctx.strokeStyle=color;ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x,y-3);ctx.lineTo(x,y+8);ctx.moveTo(x,y);ctx.lineTo(x-9,y+5);ctx.moveTo(x,y);ctx.lineTo(x+9,y+5);ctx.stroke();
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y-11,7,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#17202a';ctx.lineWidth=1.5;ctx.stroke();
+ ctx.fillStyle='#fff';ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillText(name,x,y-25);
+
+ // HP bar for non-player
+ if(!isPlayer && hp < maxHp){
+   ctx.fillStyle='#222';ctx.fillRect(x-14,y-34,28,5);
+   ctx.fillStyle=hp/maxHp>0.5?'#4cd964':hp/maxHp>0.25?'#ffbe0b':'#e63946';
+   ctx.fillRect(x-14,y-34,28*(hp/maxHp),5);
+ }
+
+ if(isPlayer){
+   ctx.strokeStyle='#ffe08a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y-11,10,0,Math.PI*2);ctx.stroke();
+   let offset=9;
+   if(state.hasSoda){
+     ctx.fillStyle='#e33d42';ctx.fillRect(x+offset,y-2,6,10);
+     ctx.fillStyle='#d9e5ef';ctx.fillRect(x+offset,y-4,6,3);
+     offset+=8;
+   }
+   if(state.hasFlower){
+     ctx.strokeStyle='#4cd964';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+offset+2,y+7);ctx.lineTo(x+offset+2,y-2);ctx.stroke();
+     ctx.fillStyle='#ffbe0b';ctx.beginPath();ctx.arc(x+offset+2,y-4,4,0,Math.PI*2);ctx.fill();
+     offset+=8;
+   }
+   if(state.hasUranium){
+     ctx.fillStyle='#39ff14';ctx.fillRect(x+offset,y-3,6,11);
+     ctx.strokeStyle='#111';ctx.lineWidth=1;ctx.strokeRect(x+offset,y-3,6,11);
+   }
+ }
+ ctx.restore();
+}
+
+function getCurrentRoom(){
+  for(const r of rooms){
+    if(player.x>=r.x-8 && player.x<=r.x+r.w+8 && player.y>=r.y-8 && player.y<=r.y+r.h+8) return r;
+  }
+  return rooms[0];
+}
+
+function drawRoomInterior(r){
+ ctx.fillStyle=r.color;
+ ctx.fillRect(r.x,r.y,r.w,r.h);
+
+ ctx.strokeStyle=r.id===5?'rgba(255,255,255,.06)':'rgba(255,255,255,.045)';
+ ctx.lineWidth=1;
+ for(let x=r.x+20;x<r.x+r.w;x+=40){ctx.beginPath();ctx.moveTo(x,r.y);ctx.lineTo(x,r.y+r.h);ctx.stroke();}
+ for(let y=r.y+20;y<r.y+r.h;y+=40){ctx.beginPath();ctx.moveTo(r.x,y);ctx.lineTo(r.x+r.w,y);ctx.stroke();}
+
+ if(r.id===0){
+  ctx.fillStyle='#6b7786';ctx.fillRect(65,85,80,34);ctx.fillStyle='#9aa6b5';ctx.fillRect(71,91,68,22);
+ }else if(r.id===1){
+  ctx.fillStyle='#586a83';ctx.fillRect(300,80,150,45);ctx.fillStyle='#91a6bf';ctx.fillRect(310,88,130,28);
+  ctx.fillStyle='#242d3d';ctx.fillRect(515,205,65,65);
+  ctx.fillStyle=state.deliveredUranium?'#39ff14':'#4a5568';
+  ctx.beginPath();ctx.arc(547,237,18,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#e2e8f0';ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillText('REACTOR',547,282);
+ }else if(r.id===2){
+  ctx.fillStyle='#7b8795';ctx.fillRect(38,315,155,30);
+  ctx.fillStyle='#dce4ec';ctx.fillRect(55,355,66,95);
+  ctx.fillStyle='#9eabb8';ctx.fillRect(61,361,54,83);
+  ctx.fillStyle='#526273';ctx.fillRect(105,385,4,18);
+  ctx.fillStyle='#e9f1f8';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText('FRIDGE',88,350);
+  for(let i=0;i<3;i++){
+   const x=68+i*14;
+   ctx.fillStyle='#d9e5ef';ctx.fillRect(x,392,9,20);
+   ctx.fillStyle='#e33d42';ctx.fillRect(x,397,9,8);
+  }
+  ctx.fillStyle='#f5f7fa';ctx.font='bold 10px system-ui';ctx.fillText('BLOXY COLA',88,428);
+ }else if(r.id===3){
+  ctx.fillStyle='#5c4d6b';ctx.fillRect(265,375,145,105);
+  ctx.fillStyle='#768597';ctx.fillRect(285,390,105,40);
+ }else if(r.id===4){
+  ctx.fillStyle='#5b607d';ctx.fillRect(490,375,85,48);ctx.fillStyle='#858bb0';ctx.fillRect(498,383,69,32);
+ }else if(r.id===5){
+  ctx.fillStyle='#6c757d';ctx.fillRect(620,162,140,42);ctx.fillRect(720,162,42,320);
+  ctx.fillStyle='#5c4033';ctx.fillRect(640,435,75,75);
+  ctx.strokeStyle='#8d6e63';ctx.lineWidth=2;ctx.strokeRect(640,435,75,75);
+  const decor=[[655,450,'#ff6b6b'],[695,455,'#4dabf7'],[658,492,'#f783ac']];
+  decor.forEach(([fx,fy,fc])=>{
+    ctx.fillStyle='#2b9348';ctx.beginPath();ctx.arc(fx,fy,8,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=fc;ctx.beginPath();ctx.arc(fx,fy,4,0,Math.PI*2);ctx.fill();
+  });
+  if(!worldObjects.flower.picked){
+    const {x,y}=worldObjects.flower;
+    ctx.fillStyle='#2b9348';ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ffbe0b';ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#fb5607';ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill();
+  }
+  ctx.fillStyle='#d8f3dc';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText('FLOWER BED',677,522);
+
+  ctx.fillStyle='#343a40';ctx.fillRect(795,55,62,62);
+  ctx.strokeStyle='#ffd60a';ctx.lineWidth=2;ctx.strokeRect(795,55,62,62);
+  if(!worldObjects.uranium.picked){
+    const {x,y}=worldObjects.uranium;
+    ctx.fillStyle='rgba(57,255,20,.25)';ctx.beginPath();ctx.arc(x,y,16,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#39ff14';ctx.fillRect(x-5,y-9,10,18);
+    ctx.strokeStyle='#111';ctx.lineWidth=1.5;ctx.strokeRect(x-5,y-9,10,18);
+  }
+  ctx.fillStyle='#ffd60a';ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillText('URANIUM',826,129);
+ }
+
+ ctx.fillStyle='rgba(12,17,25,.62)';
+ const tw=Math.max(115,r.name.length*8.5);
+ ctx.fillRect(r.lx-tw/2,r.ly-15,tw,22);
+ ctx.fillStyle='#e2e8f0';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText(r.name,r.lx,r.ly);
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ const currentRoom=getCurrentRoom();
+
+ doors.forEach(d=>{
+  ctx.fillStyle='#2a3342';
+  ctx.fillRect(d.x,d.y,d.w,d.h);
+  ctx.strokeStyle='#ffe08a55';
+  ctx.lineWidth=1;
+  ctx.strokeRect(d.x+1,d.y+1,d.w-2,d.h-2);
+ });
+
+ // Blood stains (always visible)
+ bloodStains.forEach(b=>{
+   ctx.fillStyle=`rgba(140,10,20,${b.alpha})`;
+   ctx.beginPath();ctx.ellipse(b.x,b.y,b.size,b.size*0.55,0,0,Math.PI*2);ctx.fill();
+ });
+
+ ctx.save();
+ ctx.beginPath();
+ ctx.rect(currentRoom.x-16,currentRoom.y-16,currentRoom.w+32,currentRoom.h+32);
+ ctx.clip();
+
+ drawRoomInterior(currentRoom);
+
+ const visibleNPCs=npcs.filter(n=>
+  n.x>=currentRoom.x-20 && n.x<=currentRoom.x+currentRoom.w+20 &&
+  n.y>=currentRoom.y-20 && n.y<=currentRoom.y+currentRoom.h+20
+ );
+ [...visibleNPCs,{...player,name:'Oofy',color:player.color,isPlayer:true,dead:false}].sort((a,b)=>a.y-b.y).forEach(p=>{
+   stickman(p.x,p.y,p.color,p.name,p.isPlayer,p.dead,p.hp,p.maxHp);
+ });
+
+ // Attack range indicator when near someone
+ const near=npcs.find(n=>!n.dead && Math.hypot(n.x-player.x,n.y-player.y)<55);
+ if(near){
+  ctx.fillStyle='#ff6b6b';ctx.font='bold 12px system-ui';ctx.textAlign='center';
+  ctx.fillText('SPACE TO KILL',near.x,near.y+31);
+ }
+
+ const interactNear=npcs.find(n=>!n.dead && Math.hypot(n.x-player.x,n.y-player.y)<65);
+ if(interactNear && !near){
+  ctx.fillStyle='#ffe08a';ctx.font='bold 12px system-ui';ctx.textAlign='center';
+  let prompt='PRESS E';
+  if(interactNear.name==='Yeklk' && state.hasSoda) prompt='PRESS E · GIVE SODA';
+  if(interactNear.name==='Ivy' && state.hasFlower) prompt='PRESS E · GIVE FLOWER';
+  if(interactNear.name==='Xavier' && state.hasUranium) prompt='PRESS E · GIVE URANIUM';
+  ctx.fillText(prompt,interactNear.x,interactNear.y+31);
+ }
+
+ if(currentRoom.id===2 && Math.hypot(player.x-worldObjects.fridge.x,player.y-worldObjects.fridge.y)<worldObjects.fridge.r){
+  ctx.fillStyle='#ffe08a';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('PRESS E · FRIDGE',worldObjects.fridge.x,468);
+ }
+ if(currentRoom.id===5 && !worldObjects.flower.picked && Math.hypot(player.x-worldObjects.flower.x,player.y-worldObjects.flower.y)<worldObjects.flower.r){
+  ctx.fillStyle='#ffe08a';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('PRESS E · PICK FLOWER',worldObjects.flower.x,worldObjects.flower.y-16);
+ }
+ if(currentRoom.id===5 && !worldObjects.uranium.picked && Math.hypot(player.x-worldObjects.uranium.x,player.y-worldObjects.uranium.y)<worldObjects.uranium.r){
+  ctx.fillStyle='#ffe08a';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText('PRESS E · TAKE URANIUM',worldObjects.uranium.x,worldObjects.uranium.y+26);
+ }
+
+ ctx.restore();
+
+ walls.forEach(b=>{
+  ctx.fillStyle='#8793a2';ctx.fillRect(b.x,b.y,b.w,b.h);
+  ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(b.x,b.y,b.w,3);
+ });
+
+ if(noticeTimer>0){
+  noticeTimer--;
+  const boxW=W-64,boxH=40,boxX=32,boxY=H-66;
+  ctx.fillStyle='rgba(10,14,22,.92)';
+  ctx.fillRect(boxX,boxY,boxW,boxH);
+  ctx.strokeStyle='#ffe08a';
+  ctx.lineWidth=1.5;
+  ctx.strokeRect(boxX,boxY,boxW,boxH);
+  ctx.fillStyle='#fff';
+  ctx.font='600 14px system-ui';
+  ctx.textAlign='center';
+  ctx.fillText(notice,W/2,boxY+25);
+ }
+
+ if(attackCooldown>0) attackCooldown--;
+}
+
+function loop(){move();draw();requestAnimationFrame(loop);}
+loop();
+})();
+</script>
+</body>
+</html>
